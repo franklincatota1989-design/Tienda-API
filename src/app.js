@@ -16,7 +16,7 @@ app.use(express.json());
 
 // 4. Ruta de bienvenida (sirve para comprobar que la API está en línea)
 app.get('/', (req, res) => {
-  res.json({ api: 'Kuyay Moda', estado: 'en línea' });
+  res.json({ api: 'Jeymi Store', estado: 'en línea' });
 });
 
 // 5. Rutas de la API, todas con el prefijo /api

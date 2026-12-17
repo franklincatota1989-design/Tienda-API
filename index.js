@@ -7,5 +7,5 @@ const app = require('./src/app.js');
 // 3. Encender el servidor en el puerto definido en .env
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-  console.log(`API de Kuyay Moda lista en el puerto ${PORT}`);
+  console.log(`API de Jeymi Store lista en el puerto ${PORT}`);
 });

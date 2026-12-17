@@ -4,36 +4,31 @@ const pool = require('../config/db.js');
 const errorHttp = (status, mensaje) => Object.assign(new Error(mensaje), { status });
 
 // ─── Crear el pedido completo en UNA transacción ──────────────────────────
-// cliente: { nombre, email, telefono, direccion }
-// items:   [{ producto_id, cantidad, talla }]
+// clienteId: id de la cuenta (sale del token)
+// envio:     { telefono, direccion }
+// items:     [{ producto_id, cantidad, talla }]
 // Si algo falla (producto inexistente, sin stock, talla inválida) se hace
 // ROLLBACK: no queda ni el pedido a medias ni el stock descontado.
-async function crearPedidoCompleto(cliente, items) {
+async function crearPedidoCompleto(clienteId, envio, items) {
     const db = await pool.connect();
     try {
         await db.query('BEGIN');
 
-        // 1. El comprador: si el email ya existe se actualizan sus datos,
-        //    si no, se crea. Nunca se toca la cuenta del administrador.
+        // 1. Guardar el teléfono y la dirección en la cuenta (para la próxima compra)
         const { rows: [comprador] } = await db.query(
-            `INSERT INTO clientes (nombre, email, telefono, direccion)
-             VALUES ($1, $2, $3, $4)
-             ON CONFLICT (email) DO UPDATE
-                SET nombre = EXCLUDED.nombre,
-                    telefono = EXCLUDED.telefono,
-                    direccion = EXCLUDED.direccion
-                WHERE clientes.rol = 'cliente'
+            `UPDATE clientes SET telefono = $2, direccion = $3
+             WHERE id = $1 AND activo = true AND rol = 'cliente'
              RETURNING id`,
-            [cliente.nombre, cliente.email, cliente.telefono, cliente.direccion]);
+            [clienteId, envio.telefono, envio.direccion]);
         if (!comprador) {
-            throw errorHttp(400, 'Ese correo no se puede usar para comprar');
+            throw errorHttp(400, 'La cuenta no existe o está desactivada');
         }
 
         // 2. Cabecera del pedido
         const { rows: [pedido] } = await db.query(
             `INSERT INTO pedidos (cliente_id, direccion_envio)
              VALUES ($1, $2) RETURNING id`,
-            [comprador.id, cliente.direccion]);
+            [comprador.id, envio.direccion]);
 
         // 3. Por cada prenda: descontar stock (solo si alcanza) y guardar la línea
         for (const it of items) {
@@ -123,15 +118,79 @@ async function obtenerDetalle(pedido_id) {
     return r.rows;
 }
 
-async function cambiarEstado(id, estado) {
+// ─── Consultas para el cliente ────────────────────────────────────────────
+
+// Los pedidos de UNA cuenta, cada uno con sus prendas (json_agg arma la lista)
+async function listarPedidosDeCliente(clienteId) {
     const r = await pool.query(
-        `UPDATE pedidos SET estado = $1 WHERE id = $2
-         RETURNING id, fecha, estado, total`, [estado, id]);
-    return r.rows[0];
+        `SELECT p.id, p.fecha, p.estado, p.total, p.direccion_envio,
+                COALESCE(json_agg(json_build_object(
+                    'producto_id', d.producto_id, 'nombre', pr.nombre,
+                    'imagen_url', pr.imagen_url, 'talla', d.talla,
+                    'cantidad', d.cantidad, 'precio_unitario', d.precio_unitario,
+                    'subtotal', d.subtotal) ORDER BY d.id)
+                  FILTER (WHERE d.id IS NOT NULL), '[]') AS detalle
+         FROM pedidos p
+         LEFT JOIN detalle_pedido d ON d.pedido_id = p.id
+         LEFT JOIN productos pr ON pr.id = d.producto_id
+         WHERE p.cliente_id = $1
+         GROUP BY p.id
+         ORDER BY p.id DESC`, [clienteId]);
+    return r.rows;
+}
+
+// Cambiar el estado (panel admin).
+// Al CANCELAR se devuelve al inventario lo que el pedido había descontado.
+async function cambiarEstado(id, estado) {
+    const db = await pool.connect();
+    try {
+        await db.query('BEGIN');
+
+        // 1. Estado actual; FOR UPDATE evita devolver el stock dos veces
+        const { rows: [actual] } = await db.query(
+            'SELECT estado FROM pedidos WHERE id = $1 FOR UPDATE', [id]);
+        if (!actual) {
+            await db.query('ROLLBACK');
+            return undefined;                               // → 404
+        }
+
+        // 2. Reglas: un cancelado no vuelve atrás; un entregado no se cancela
+        if (actual.estado === 'cancelado' && estado !== 'cancelado') {
+            throw errorHttp(409, 'Un pedido cancelado no se puede reactivar');
+        }
+        if (actual.estado === 'entregado' && estado === 'cancelado') {
+            throw errorHttp(409, 'Un pedido entregado no se puede cancelar');
+        }
+
+        // 3. Cancelar: sumar de vuelta la cantidad de cada prenda
+        if (estado === 'cancelado' && actual.estado !== 'cancelado') {
+            await db.query(
+                `UPDATE productos pr
+                 SET    stock = pr.stock + d.cantidad
+                 FROM   (SELECT producto_id, SUM(cantidad) AS cantidad
+                         FROM detalle_pedido WHERE pedido_id = $1
+                         GROUP BY producto_id) d
+                 WHERE  pr.id = d.producto_id`, [id]);
+        }
+
+        // 4. Guardar el estado nuevo
+        const { rows: [pedido] } = await db.query(
+            `UPDATE pedidos SET estado = $1 WHERE id = $2
+             RETURNING id, fecha, estado, total`, [estado, id]);
+
+        await db.query('COMMIT');
+        return pedido;
+    } catch (error) {
+        await db.query('ROLLBACK');
+        throw error;
+    } finally {
+        db.release();
+    }
 }
 
 module.exports = {
     crearPedidoCompleto,
+    listarPedidosDeCliente,
     listarPedidos,
     obtenerPedido,
     obtenerDetalle,

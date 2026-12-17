@@ -4,7 +4,9 @@ const verificarToken = require('../middlewares/verificarToken.js');
 
 const routesAuth = Router();
 
-// Inicio de sesión del administrador
+// Crear cuenta de cliente (libre)
+routesAuth.post('/registro', control.registro);
+// Inicio de sesión del cliente o del administrador
 routesAuth.post('/login', control.login);
 // Datos de quien inició sesión
 routesAuth.get('/perfil', verificarToken, control.perfil);

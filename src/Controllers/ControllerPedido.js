@@ -1,23 +1,19 @@
 // Controlador de pedidos
 const Pedido = require('../models/modelPedido.js');
 
-const ESTADOS = ['pendiente', 'enviado', 'entregado'];
+const ESTADOS = ['pendiente', 'enviado', 'entregado', 'cancelado'];
 const idValido = id => /^\d+$/.test(String(id)) && Number(id) > 0;
 
-// Valida los datos del comprador y las prendas del carrito
+// Valida los datos de entrega y las prendas del carrito.
+// El nombre y el correo NO vienen del formulario: salen de la cuenta (token).
 function validarPedido(body = {}) {
     const errores = [];
-    const c = body.cliente ?? {};
-    const cliente = {
-        nombre: typeof c.nombre === 'string' ? c.nombre.trim() : '',
-        email: typeof c.email === 'string' ? c.email.trim().toLowerCase() : '',
-        telefono: typeof c.telefono === 'string' ? c.telefono.trim() : '',
-        direccion: typeof c.direccion === 'string' ? c.direccion.trim() : '',
+    const envio = {
+        telefono: typeof body.telefono === 'string' ? body.telefono.trim() : '',
+        direccion: typeof body.direccion === 'string' ? body.direccion.trim() : '',
     };
-    if (cliente.nombre.length < 3 || cliente.nombre.length > 100) errores.push('El nombre debe tener entre 3 y 100 caracteres');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cliente.email)) errores.push('El correo no es válido');
-    if (!/^0\d{9}$/.test(cliente.telefono)) errores.push('El teléfono debe tener 10 dígitos y empezar con 0');
-    if (cliente.direccion.length < 5 || cliente.direccion.length > 200) errores.push('La dirección debe tener entre 5 y 200 caracteres');
+    if (!/^0\d{9}$/.test(envio.telefono)) errores.push('El teléfono debe tener 10 dígitos y empezar con 0');
+    if (envio.direccion.length < 5 || envio.direccion.length > 200) errores.push('La dirección debe tener entre 5 y 200 caracteres');
 
     const items = body.items;
     if (!Array.isArray(items) || items.length === 0) {
@@ -27,7 +23,7 @@ function validarPedido(body = {}) {
         errores.push('Cada prenda necesita producto_id y una cantidad entre 1 y 50');
     }
     return {
-        errores, cliente,
+        errores, envio,
         items: Array.isArray(items) ? items.map(it => ({
             producto_id: Number(it?.producto_id),
             cantidad: Number(it?.cantidad),
@@ -36,12 +32,14 @@ function validarPedido(body = {}) {
     };
 }
 
-// POST /api/pedidos  (tienda, sin iniciar sesión)
+// POST /api/pedidos  (cliente con sesión)
+// body: { telefono, direccion, items: [{ producto_id, cantidad, talla }] }
+// El dueño del pedido es req.usuario.id (del token), nunca un dato del body.
 async function crearPedido(req, res, next) {
-    const { errores, cliente, items } = validarPedido(req.body);
+    const { errores, envio, items } = validarPedido(req.body);
     if (errores.length) return res.status(400).json({ errores });
     try {
-        const id = await Pedido.crearPedidoCompleto(cliente, items);
+        const id = await Pedido.crearPedidoCompleto(req.usuario.id, envio, items);
         const pedido = await Pedido.obtenerPedido(id);
         const detalle = await Pedido.obtenerDetalle(id);
         res.status(201).json({ ...pedido, detalle });
@@ -49,6 +47,13 @@ async function crearPedido(req, res, next) {
         if (error.status === 400) return res.status(400).json({ errores: [error.message] });
         next(error);
     }
+}
+
+// GET /api/pedidos/mios  (cliente con sesión) → solo los pedidos de su cuenta
+async function misPedidos(req, res, next) {
+    try {
+        res.status(200).json(await Pedido.listarPedidosDeCliente(req.usuario.id));
+    } catch (error) { next(error); }
 }
 
 // GET /api/pedidos?estado=pendiente  (admin)
@@ -86,7 +91,11 @@ async function cambiarEstado(req, res, next) {
         const pedido = await Pedido.cambiarEstado(id, estado);
         if (!pedido) return res.status(404).json({ error: 'Pedido no encontrado' });
         res.status(200).json(pedido);
-    } catch (error) { next(error); }
+    }   catch (error) {
+        // 409: el cambio no está permitido (ej. reactivar un cancelado)
+        if (error.status === 409) return res.status(409).json({ error: error.message });
+        next(error);
+    }
 }
 
-module.exports = { crearPedido, listarPedidos, obtenerPedido, cambiarEstado };
+module.exports = { crearPedido, misPedidos, listarPedidos, obtenerPedido, cambiarEstado };
