@@ -10,6 +10,11 @@ const routesPedido = Router();
 // (/mios va antes de /:id para que "mios" no se tome como un id)
 routesPedido.post('/', verificarToken, soloCliente, control.crearPedido);
 routesPedido.get('/mios', verificarToken, soloCliente, control.misPedidos);
+routesPedido.get('/:id/qr', verificarToken, soloCliente, control.generarQR);
+
+// Código QR: verificar es LIBRE (lo abre el celular); entregar es solo del admin
+routesPedido.get('/verificar/:codigo', control.verificarQR);
+routesPedido.patch('/verificar/:codigo/entregar', verificarToken, soloAdmin, control.entregarPedido);
 
 // Panel de administración: ver pedidos y cambiar su estado
 routesPedido.get('/', verificarToken, soloAdmin, control.listarPedidos);

@@ -140,13 +140,46 @@ async function listarPedidosDeCliente(clienteId) {
 }
 
 // Cambiar el estado (panel admin).
-// Al CANCELAR se devuelve al inventario lo que el pedido había descontado.
+// Al CANCELAR se devuelve al inventario lo que el pedido había descontado,
+// todo en la misma transacción.
+// ─── Código QR ──────────────────────────────────────────────────────────────
+
+// El código de un pedido, solo si es del cliente que lo pide (evita IDOR)
+async function obtenerCodigoDeCliente(id, clienteId) {
+    const r = await pool.query(
+        `SELECT id, estado, codigo FROM pedidos
+         WHERE id = $1 AND cliente_id = $2`, [id, clienteId]);
+    return r.rows[0];
+}
+
+// Lo que ve quien escanea el QR: datos del pedido, sin teléfono ni dirección
+async function obtenerPorCodigo(codigo) {
+    const r = await pool.query(
+        `SELECT p.id, p.fecha, p.estado, p.total, p.entregado_en,
+                c.nombre AS cliente
+         FROM pedidos p
+         JOIN clientes c ON c.id = p.cliente_id
+         WHERE p.codigo = $1`, [codigo]);
+    return r.rows[0];
+}
+
+// Admin: marcar como entregado con el QR (solo si estaba pendiente o enviado)
+async function entregarPorCodigo(codigo) {
+    const r = await pool.query(
+        `UPDATE pedidos
+         SET estado = 'entregado', entregado_en = NOW()
+         WHERE codigo = $1 AND estado IN ('pendiente', 'enviado')
+         RETURNING id, estado, total, entregado_en`, [codigo]);
+    return r.rows[0];
+}
+
 async function cambiarEstado(id, estado) {
     const db = await pool.connect();
     try {
         await db.query('BEGIN');
 
-        // 1. Estado actual; FOR UPDATE evita devolver el stock dos veces
+        // 1. Estado actual; FOR UPDATE bloquea el pedido para que dos
+        //    cancelaciones al mismo tiempo no devuelvan el stock dos veces
         const { rows: [actual] } = await db.query(
             'SELECT estado FROM pedidos WHERE id = $1 FOR UPDATE', [id]);
         if (!actual) {
@@ -162,7 +195,7 @@ async function cambiarEstado(id, estado) {
             throw errorHttp(409, 'Un pedido entregado no se puede cancelar');
         }
 
-        // 3. Cancelar: sumar de vuelta la cantidad de cada prenda
+        // 3. Cancelar: sumar de vuelta la cantidad de cada prenda del detalle
         if (estado === 'cancelado' && actual.estado !== 'cancelado') {
             await db.query(
                 `UPDATE productos pr
@@ -175,7 +208,11 @@ async function cambiarEstado(id, estado) {
 
         // 4. Guardar el estado nuevo
         const { rows: [pedido] } = await db.query(
-            `UPDATE pedidos SET estado = $1 WHERE id = $2
+            `UPDATE pedidos
+             SET estado = $1,
+                 entregado_en = CASE WHEN $1 = 'entregado' THEN COALESCE(entregado_en, NOW())
+                                     ELSE entregado_en END
+             WHERE id = $2
              RETURNING id, fecha, estado, total`, [estado, id]);
 
         await db.query('COMMIT');
@@ -191,6 +228,9 @@ async function cambiarEstado(id, estado) {
 module.exports = {
     crearPedidoCompleto,
     listarPedidosDeCliente,
+    obtenerCodigoDeCliente,
+    obtenerPorCodigo,
+    entregarPorCodigo,
     listarPedidos,
     obtenerPedido,
     obtenerDetalle,

@@ -1,4 +1,5 @@
 // Controlador de pedidos
+const QRCode = require('qrcode');
 const Pedido = require('../models/modelPedido.js');
 
 const ESTADOS = ['pendiente', 'enviado', 'entregado', 'cancelado'];
@@ -91,11 +92,73 @@ async function cambiarEstado(req, res, next) {
         const pedido = await Pedido.cambiarEstado(id, estado);
         if (!pedido) return res.status(404).json({ error: 'Pedido no encontrado' });
         res.status(200).json(pedido);
-    }   catch (error) {
+    } catch (error) {
         // 409: el cambio no está permitido (ej. reactivar un cancelado)
         if (error.status === 409) return res.status(409).json({ error: error.message });
         next(error);
     }
 }
 
-module.exports = { crearPedido, misPedidos, listarPedidos, obtenerPedido, cambiarEstado };
+// ─── Código QR ──────────────────────────────────────────────────────────────
+
+const esUUID = v => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+// GET /api/pedidos/:id/qr  (cliente dueño del pedido)
+// El QR lleva la dirección de la página de verificación con el código UUID.
+// Se usa el UUID y no el id: el id (1, 2, 3…) se puede adivinar, el UUID no.
+async function generarQR(req, res, next) {
+    const { id } = req.params;
+    if (!idValido(id)) return res.status(400).json({ error: 'ID inválido' });
+    try {
+        const pedido = await Pedido.obtenerCodigoDeCliente(id, req.usuario.id);
+        if (!pedido) return res.status(404).json({ error: 'Pedido no encontrado' });
+
+        const front = (process.env.FRONT_URL || 'http://localhost:4200').replace(/\/$/, '');
+        const contenido = `${front}/verificar/${pedido.codigo}`;
+        const opciones = { width: 280, margin: 1, color: { dark: '#3a1f2b', light: '#ffffff' } };
+
+        // ?formato=png → la imagen directa (se ve en Postman)
+        if (req.query.formato === 'png') {
+            return res.type('png').send(await QRCode.toBuffer(contenido, opciones));
+        }
+        // Por defecto → JSON con la imagen en base64, lista para <img [src]> en Angular
+        res.status(200).json({
+            pedido_id: pedido.id,
+            estado: pedido.estado,
+            contenido,
+            qr: await QRCode.toDataURL(contenido, opciones),
+        });
+    } catch (error) { next(error); }
+}
+
+// GET /api/pedidos/verificar/:codigo  (libre: es lo que abre el celular al escanear)
+async function verificarQR(req, res, next) {
+    const { codigo } = req.params;
+    if (!esUUID(codigo)) return res.status(400).json({ error: 'Código QR inválido' });
+    try {
+        const pedido = await Pedido.obtenerPorCodigo(codigo);
+        if (!pedido) return res.status(404).json({ error: 'Este QR no corresponde a ningún pedido' });
+        res.status(200).json({ ...pedido, detalle: await Pedido.obtenerDetalle(pedido.id) });
+    } catch (error) { next(error); }
+}
+
+// PATCH /api/pedidos/verificar/:codigo/entregar  (solo admin)
+async function entregarPedido(req, res, next) {
+    const { codigo } = req.params;
+    if (!esUUID(codigo)) return res.status(400).json({ error: 'Código QR inválido' });
+    try {
+        const pedido = await Pedido.entregarPorCodigo(codigo);
+        if (!pedido) {
+            // ¿No existe, o ya estaba entregado / cancelado?
+            const actual = await Pedido.obtenerPorCodigo(codigo);
+            if (!actual) return res.status(404).json({ error: 'Este QR no corresponde a ningún pedido' });
+            return res.status(409).json({ error: `El pedido #${actual.id} ya está ${actual.estado}` });
+        }
+        res.status(200).json({ mensaje: `Pedido #${pedido.id} entregado`, pedido });
+    } catch (error) { next(error); }
+}
+
+module.exports = {
+    crearPedido, misPedidos, listarPedidos, obtenerPedido, cambiarEstado,
+    generarQR, verificarQR, entregarPedido,
+};
