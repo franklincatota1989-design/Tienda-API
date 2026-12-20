@@ -5,7 +5,7 @@ const errorHttp = (status, mensaje) => Object.assign(new Error(mensaje), { statu
 
 // ─── Crear el pedido completo en UNA transacción ──────────────────────────
 // clienteId: id de la cuenta (sale del token)
-// envio:     { telefono, direccion }
+// envio:     { telefono, direccion, metodo_pago }
 // items:     [{ producto_id, cantidad, talla }]
 // Si algo falla (producto inexistente, sin stock, talla inválida) se hace
 // ROLLBACK: no queda ni el pedido a medias ni el stock descontado.
@@ -26,9 +26,9 @@ async function crearPedidoCompleto(clienteId, envio, items) {
 
         // 2. Cabecera del pedido
         const { rows: [pedido] } = await db.query(
-            `INSERT INTO pedidos (cliente_id, direccion_envio)
-             VALUES ($1, $2) RETURNING id`,
-            [comprador.id, envio.direccion]);
+            `INSERT INTO pedidos (cliente_id, direccion_envio, metodo_pago)
+             VALUES ($1, $2, $3) RETURNING id`,
+            [comprador.id, envio.direccion, envio.metodo_pago]);
 
         // 3. Por cada prenda: descontar stock (solo si alcanza) y guardar la línea
         for (const it of items) {
@@ -84,7 +84,7 @@ async function crearPedidoCompleto(clienteId, envio, items) {
 // Todos los pedidos (opcionalmente filtrados por estado), con el cliente
 async function listarPedidos(estado) {
     const r = await pool.query(
-        `SELECT p.id, p.fecha, p.estado, p.total,
+        `SELECT p.id, p.fecha, p.estado, p.total, p.metodo_pago,
                 c.nombre AS cliente, c.email,
                 (SELECT COALESCE(SUM(cantidad), 0)::int FROM detalle_pedido d
                   WHERE d.pedido_id = p.id) AS prendas
@@ -98,7 +98,7 @@ async function listarPedidos(estado) {
 // Cabecera de un pedido con los datos del cliente
 async function obtenerPedido(id) {
     const r = await pool.query(
-        `SELECT p.id, p.fecha, p.estado, p.total, p.direccion_envio,
+        `SELECT p.id, p.fecha, p.estado, p.total, p.direccion_envio, p.metodo_pago,
                 c.nombre AS cliente, c.email, c.telefono
          FROM pedidos p
          JOIN clientes c ON c.id = p.cliente_id
@@ -123,7 +123,7 @@ async function obtenerDetalle(pedido_id) {
 // Los pedidos de UNA cuenta, cada uno con sus prendas (json_agg arma la lista)
 async function listarPedidosDeCliente(clienteId) {
     const r = await pool.query(
-        `SELECT p.id, p.fecha, p.estado, p.total, p.direccion_envio,
+        `SELECT p.id, p.fecha, p.estado, p.total, p.direccion_envio, p.metodo_pago,
                 COALESCE(json_agg(json_build_object(
                     'producto_id', d.producto_id, 'nombre', pr.nombre,
                     'imagen_url', pr.imagen_url, 'talla', d.talla,
@@ -142,6 +142,88 @@ async function listarPedidosDeCliente(clienteId) {
 // Cambiar el estado (panel admin).
 // Al CANCELAR se devuelve al inventario lo que el pedido había descontado,
 // todo en la misma transacción.
+// Suma de vuelta al inventario las prendas de un pedido (dentro de una transacción)
+async function devolverStock(db, pedidoId) {
+    await db.query(
+        `UPDATE productos pr
+         SET    stock = pr.stock + d.cantidad
+         FROM   (SELECT producto_id, SUM(cantidad) AS cantidad
+                 FROM detalle_pedido WHERE pedido_id = $1
+                 GROUP BY producto_id) d
+         WHERE  pr.id = d.producto_id`, [pedidoId]);
+}
+
+// El CLIENTE cancela su propio pedido: solo si es suyo (evita IDOR)
+// y solo mientras está "pendiente" (si ya se envió, no).
+async function cancelarDeCliente(id, clienteId) {
+    const db = await pool.connect();
+    try {
+        await db.query('BEGIN');
+        const { rows: [actual] } = await db.query(
+            'SELECT estado FROM pedidos WHERE id = $1 AND cliente_id = $2 FOR UPDATE',
+            [id, clienteId]);
+        if (!actual) {
+            await db.query('ROLLBACK');
+            return undefined;                                // → 404
+        }
+        if (actual.estado !== 'pendiente') {
+            throw errorHttp(409, `Solo puedes cancelar pedidos pendientes; este está ${actual.estado}`);
+        }
+        await devolverStock(db, id);
+        const { rows: [pedido] } = await db.query(
+            `UPDATE pedidos SET estado = 'cancelado' WHERE id = $1
+             RETURNING id, fecha, estado, total`, [id]);
+        await db.query('COMMIT');
+        return pedido;
+    } catch (error) {
+        await db.query('ROLLBACK');
+        throw error;
+    } finally {
+        db.release();
+    }
+}
+
+// ─── Resumen para el panel (estadísticas) ──────────────────────────────────
+// Los pedidos cancelados NO cuentan como venta.
+async function resumen() {
+    const [ventas, porEstado, porPago, top, stockBajo] = await Promise.all([
+        pool.query(
+            `SELECT COALESCE(SUM(total), 0)                                         AS total,
+                    COALESCE(SUM(total) FILTER (WHERE date_trunc('month', fecha)
+                                                    = date_trunc('month', NOW())), 0) AS mes,
+                    COUNT(*)::int                                                   AS pedidos,
+                    COALESCE(ROUND(AVG(total), 2), 0)                               AS ticket_promedio
+             FROM pedidos WHERE estado <> 'cancelado'`),
+        pool.query(
+            `SELECT estado, COUNT(*)::int AS cantidad
+             FROM pedidos GROUP BY estado ORDER BY cantidad DESC`),
+        pool.query(
+            `SELECT metodo_pago, COUNT(*)::int AS cantidad, COALESCE(SUM(total), 0) AS total
+             FROM pedidos WHERE estado <> 'cancelado'
+             GROUP BY metodo_pago ORDER BY total DESC`),
+        pool.query(
+            `SELECT pr.id, pr.nombre, pr.imagen_url,
+                    SUM(d.cantidad)::int AS unidades, SUM(d.subtotal) AS ingresos
+             FROM detalle_pedido d
+             JOIN pedidos p    ON p.id = d.pedido_id AND p.estado <> 'cancelado'
+             JOIN productos pr ON pr.id = d.producto_id
+             GROUP BY pr.id, pr.nombre, pr.imagen_url
+             ORDER BY unidades DESC, ingresos DESC
+             LIMIT 5`),
+        pool.query(
+            `SELECT id, nombre, stock FROM productos
+             WHERE activo = true AND stock < 5
+             ORDER BY stock, nombre`),
+    ]);
+    return {
+        ventas: ventas.rows[0],
+        por_estado: porEstado.rows,
+        por_pago: porPago.rows,
+        mas_vendidos: top.rows,
+        stock_bajo: stockBajo.rows,
+    };
+}
+
 // ─── Código QR ──────────────────────────────────────────────────────────────
 
 // El código de un pedido, solo si es del cliente que lo pide (evita IDOR)
@@ -155,7 +237,7 @@ async function obtenerCodigoDeCliente(id, clienteId) {
 // Lo que ve quien escanea el QR: datos del pedido, sin teléfono ni dirección
 async function obtenerPorCodigo(codigo) {
     const r = await pool.query(
-        `SELECT p.id, p.fecha, p.estado, p.total, p.entregado_en,
+        `SELECT p.id, p.fecha, p.estado, p.total, p.entregado_en, p.metodo_pago,
                 c.nombre AS cliente
          FROM pedidos p
          JOIN clientes c ON c.id = p.cliente_id
@@ -209,8 +291,8 @@ async function cambiarEstado(id, estado) {
         // 4. Guardar el estado nuevo
         const { rows: [pedido] } = await db.query(
             `UPDATE pedidos
-             SET estado = $1,
-                 entregado_en = CASE WHEN $1 = 'entregado' THEN COALESCE(entregado_en, NOW())
+             SET estado = $1::varchar,
+                 entregado_en = CASE WHEN $1::varchar = 'entregado' THEN COALESCE(entregado_en, NOW())
                                      ELSE entregado_en END
              WHERE id = $2
              RETURNING id, fecha, estado, total`, [estado, id]);
@@ -229,6 +311,8 @@ module.exports = {
     crearPedidoCompleto,
     listarPedidosDeCliente,
     obtenerCodigoDeCliente,
+    cancelarDeCliente,
+    resumen,
     obtenerPorCodigo,
     entregarPorCodigo,
     listarPedidos,

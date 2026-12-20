@@ -5,6 +5,9 @@ const Pedido = require('../models/modelPedido.js');
 const ESTADOS = ['pendiente', 'enviado', 'entregado', 'cancelado'];
 const idValido = id => /^\d+$/.test(String(id)) && Number(id) > 0;
 
+// Los dos se pagan contra entrega (al recibir el pedido)
+const METODOS_PAGO = ['efectivo', 'transferencia'];
+
 // Valida los datos de entrega y las prendas del carrito.
 // El nombre y el correo NO vienen del formulario: salen de la cuenta (token).
 function validarPedido(body = {}) {
@@ -12,9 +15,11 @@ function validarPedido(body = {}) {
     const envio = {
         telefono: typeof body.telefono === 'string' ? body.telefono.trim() : '',
         direccion: typeof body.direccion === 'string' ? body.direccion.trim() : '',
+        metodo_pago: body.metodo_pago,
     };
     if (!/^0\d{9}$/.test(envio.telefono)) errores.push('El teléfono debe tener 10 dígitos y empezar con 0');
     if (envio.direccion.length < 5 || envio.direccion.length > 200) errores.push('La dirección debe tener entre 5 y 200 caracteres');
+    if (!METODOS_PAGO.includes(envio.metodo_pago)) errores.push('Elige el método de pago: efectivo o transferencia');
 
     const items = body.items;
     if (!Array.isArray(items) || items.length === 0) {
@@ -99,6 +104,27 @@ async function cambiarEstado(req, res, next) {
     }
 }
 
+// PATCH /api/pedidos/:id/cancelar  (cliente dueño, solo si está pendiente)
+async function cancelarMiPedido(req, res, next) {
+    const { id } = req.params;
+    if (!idValido(id)) return res.status(400).json({ error: 'ID inválido' });
+    try {
+        const pedido = await Pedido.cancelarDeCliente(id, req.usuario.id);
+        if (!pedido) return res.status(404).json({ error: 'Pedido no encontrado' });
+        res.status(200).json({ mensaje: `Pedido #${pedido.id} cancelado`, pedido });
+    } catch (error) {
+        if (error.status === 409) return res.status(409).json({ error: error.message });
+        next(error);
+    }
+}
+
+// GET /api/pedidos/resumen  (solo admin) → estadísticas del panel
+async function resumen(req, res, next) {
+    try {
+        res.status(200).json(await Pedido.resumen());
+    } catch (error) { next(error); }
+}
+
 // ─── Código QR ──────────────────────────────────────────────────────────────
 
 const esUUID = v => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -160,5 +186,5 @@ async function entregarPedido(req, res, next) {
 
 module.exports = {
     crearPedido, misPedidos, listarPedidos, obtenerPedido, cambiarEstado,
-    generarQR, verificarQR, entregarPedido,
+    generarQR, verificarQR, entregarPedido, cancelarMiPedido, resumen,
 };
