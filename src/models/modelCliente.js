@@ -10,8 +10,7 @@ async function buscarPorEmail(email) {
     return r.rows[0];
 }
 
-// Datos públicos para /auth/perfil (sin el hash).
-// Trae teléfono y dirección para llenar solo el formulario de compra.
+// Datos públicos para /auth/perfil (sin el hash)
 async function obtenerClientePorId(id) {
     const r = await pool.query(
         `SELECT id, nombre, email, telefono, direccion, rol, creado_en
@@ -39,4 +38,56 @@ async function registrar({ nombre, email, telefono, direccion, hash }) {
     return r.rows[0];
 }
 
-module.exports = { buscarPorEmail, obtenerClientePorId, registrar };
+// ─── Mi cuenta ──────────────────────────────────────────────────────────────
+
+// Editar los datos de la cuenta (el correo y el rol no se cambian aquí)
+async function actualizarPerfil(id, { nombre, telefono, direccion }) {
+    const r = await pool.query(
+        `UPDATE clientes SET nombre = $2, telefono = $3, direccion = $4
+         WHERE id = $1 AND activo = true
+         RETURNING id, nombre, email, telefono, direccion, rol, creado_en`,
+        [id, nombre, telefono, direccion]);
+    return r.rows[0];
+}
+
+// Hash de la clave actual (para "cambiar clave" desde Mi cuenta)
+async function obtenerHash(id) {
+    const r = await pool.query(
+        'SELECT password FROM clientes WHERE id = $1 AND activo = true', [id]);
+    return r.rows[0]?.password ?? null;
+}
+
+// Guardar la clave nueva y anular cualquier enlace de recuperación pendiente
+async function cambiarClave(id, hash) {
+    const r = await pool.query(
+        `UPDATE clientes SET password = $2, reset_hash = NULL, reset_expira = NULL
+         WHERE id = $1 AND activo = true RETURNING id`, [id, hash]);
+    return r.rows[0];
+}
+
+// ─── Recuperar clave ────────────────────────────────────────────────────────
+
+// Guarda el HASH del código del enlace (nunca el código) con su vencimiento
+async function guardarReset(email, resetHash, minutos) {
+    const r = await pool.query(
+        `UPDATE clientes
+         SET reset_hash = $2, reset_expira = NOW() + make_interval(mins => $3)
+         WHERE email = $1 AND activo = true AND password IS NOT NULL
+         RETURNING id, nombre, email`,
+        [email, resetHash, minutos]);
+    return r.rows[0];
+}
+
+// Busca la cuenta del enlace solo si todavía no ha vencido
+async function buscarPorReset(resetHash) {
+    const r = await pool.query(
+        `SELECT id FROM clientes
+         WHERE reset_hash = $1 AND reset_expira > NOW() AND activo = true`,
+        [resetHash]);
+    return r.rows[0];
+}
+
+module.exports = {
+    buscarPorEmail, obtenerClientePorId, registrar,
+    actualizarPerfil, obtenerHash, cambiarClave, guardarReset, buscarPorReset,
+};
