@@ -1,0 +1,547 @@
+--
+-- PostgreSQL database dump
+--
+
+\restrict N9sgJRGN3dESyaY4ItNOFsOAWHJOKmdr1ZdoZgoTxQ9TGHPKriZqQWFeMFTTTSW
+
+-- Dumped from database version 18.0
+-- Dumped by pg_dump version 18.0
+
+-- Started on 2026-12-20 20:21:44
+
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET transaction_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- TOC entry 220 (class 1259 OID 36835)
+-- Name: categorias; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.categorias (
+    id integer NOT NULL,
+    nombre character varying(60) NOT NULL,
+    activo boolean DEFAULT true NOT NULL
+);
+
+
+ALTER TABLE public.categorias OWNER TO postgres;
+
+--
+-- TOC entry 219 (class 1259 OID 36834)
+-- Name: categorias_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.categorias_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.categorias_id_seq OWNER TO postgres;
+
+--
+-- TOC entry 5086 (class 0 OID 0)
+-- Dependencies: 219
+-- Name: categorias_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.categorias_id_seq OWNED BY public.categorias.id;
+
+
+--
+-- TOC entry 224 (class 1259 OID 36879)
+-- Name: clientes; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.clientes (
+    id integer NOT NULL,
+    nombre character varying(100) NOT NULL,
+    email character varying(120) NOT NULL,
+    telefono character varying(15) DEFAULT ''::character varying NOT NULL,
+    direccion character varying(200) DEFAULT ''::character varying NOT NULL,
+    password character varying(100),
+    rol character varying(20) DEFAULT 'cliente'::character varying NOT NULL,
+    activo boolean DEFAULT true NOT NULL,
+    creado_en timestamp without time zone DEFAULT now() NOT NULL,
+    reset_hash character(64),
+    reset_expira timestamp with time zone,
+    CONSTRAINT clientes_rol_check CHECK (((rol)::text = ANY ((ARRAY['cliente'::character varying, 'admin'::character varying])::text[])))
+);
+
+
+ALTER TABLE public.clientes OWNER TO postgres;
+
+--
+-- TOC entry 223 (class 1259 OID 36878)
+-- Name: clientes_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.clientes_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.clientes_id_seq OWNER TO postgres;
+
+--
+-- TOC entry 5087 (class 0 OID 0)
+-- Dependencies: 223
+-- Name: clientes_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.clientes_id_seq OWNED BY public.clientes.id;
+
+
+--
+-- TOC entry 228 (class 1259 OID 36926)
+-- Name: detalle_pedido; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.detalle_pedido (
+    id integer NOT NULL,
+    pedido_id integer NOT NULL,
+    producto_id integer NOT NULL,
+    talla character varying(10) DEFAULT 'Única'::character varying NOT NULL,
+    cantidad integer NOT NULL,
+    precio_unitario numeric(10,2) NOT NULL,
+    subtotal numeric(10,2) NOT NULL,
+    CONSTRAINT detalle_pedido_cantidad_check CHECK ((cantidad > 0))
+);
+
+
+ALTER TABLE public.detalle_pedido OWNER TO postgres;
+
+--
+-- TOC entry 227 (class 1259 OID 36925)
+-- Name: detalle_pedido_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.detalle_pedido_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.detalle_pedido_id_seq OWNER TO postgres;
+
+--
+-- TOC entry 5088 (class 0 OID 0)
+-- Dependencies: 227
+-- Name: detalle_pedido_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.detalle_pedido_id_seq OWNED BY public.detalle_pedido.id;
+
+
+--
+-- TOC entry 226 (class 1259 OID 36904)
+-- Name: pedidos; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.pedidos (
+    id integer NOT NULL,
+    cliente_id integer NOT NULL,
+    fecha timestamp without time zone DEFAULT now() NOT NULL,
+    direccion_envio character varying(200) NOT NULL,
+    estado character varying(20) DEFAULT 'pendiente'::character varying NOT NULL,
+    total numeric(10,2) DEFAULT 0 NOT NULL,
+    codigo uuid DEFAULT gen_random_uuid() NOT NULL,
+    entregado_en timestamp with time zone,
+    metodo_pago character varying(20) DEFAULT 'efectivo'::character varying NOT NULL,
+    CONSTRAINT pedidos_estado_check CHECK (((estado)::text = ANY ((ARRAY['pendiente'::character varying, 'enviado'::character varying, 'entregado'::character varying, 'cancelado'::character varying])::text[]))),
+    CONSTRAINT pedidos_metodo_pago_check CHECK (((metodo_pago)::text = ANY ((ARRAY['efectivo'::character varying, 'transferencia'::character varying])::text[])))
+);
+
+
+ALTER TABLE public.pedidos OWNER TO postgres;
+
+--
+-- TOC entry 225 (class 1259 OID 36903)
+-- Name: pedidos_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.pedidos_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.pedidos_id_seq OWNER TO postgres;
+
+--
+-- TOC entry 5089 (class 0 OID 0)
+-- Dependencies: 225
+-- Name: pedidos_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.pedidos_id_seq OWNED BY public.pedidos.id;
+
+
+--
+-- TOC entry 222 (class 1259 OID 36848)
+-- Name: productos; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.productos (
+    id integer NOT NULL,
+    nombre character varying(100) NOT NULL,
+    descripcion character varying(500) DEFAULT ''::character varying NOT NULL,
+    precio numeric(10,2) NOT NULL,
+    stock integer NOT NULL,
+    tallas character varying(50) DEFAULT 'Única'::character varying NOT NULL,
+    imagen_url character varying(300) DEFAULT ''::character varying NOT NULL,
+    categoria_id integer NOT NULL,
+    activo boolean DEFAULT true NOT NULL,
+    creado_en timestamp without time zone DEFAULT now() NOT NULL,
+    CONSTRAINT productos_precio_check CHECK ((precio > (0)::numeric)),
+    CONSTRAINT productos_stock_check CHECK ((stock >= 0))
+);
+
+
+ALTER TABLE public.productos OWNER TO postgres;
+
+--
+-- TOC entry 221 (class 1259 OID 36847)
+-- Name: productos_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.productos_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.productos_id_seq OWNER TO postgres;
+
+--
+-- TOC entry 5090 (class 0 OID 0)
+-- Dependencies: 221
+-- Name: productos_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.productos_id_seq OWNED BY public.productos.id;
+
+
+--
+-- TOC entry 4876 (class 2604 OID 36838)
+-- Name: categorias id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.categorias ALTER COLUMN id SET DEFAULT nextval('public.categorias_id_seq'::regclass);
+
+
+--
+-- TOC entry 4884 (class 2604 OID 36882)
+-- Name: clientes id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.clientes ALTER COLUMN id SET DEFAULT nextval('public.clientes_id_seq'::regclass);
+
+
+--
+-- TOC entry 4896 (class 2604 OID 36929)
+-- Name: detalle_pedido id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.detalle_pedido ALTER COLUMN id SET DEFAULT nextval('public.detalle_pedido_id_seq'::regclass);
+
+
+--
+-- TOC entry 4890 (class 2604 OID 36907)
+-- Name: pedidos id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.pedidos ALTER COLUMN id SET DEFAULT nextval('public.pedidos_id_seq'::regclass);
+
+
+--
+-- TOC entry 4878 (class 2604 OID 36851)
+-- Name: productos id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.productos ALTER COLUMN id SET DEFAULT nextval('public.productos_id_seq'::regclass);
+
+
+--
+-- TOC entry 5072 (class 0 OID 36835)
+-- Dependencies: 220
+-- Data for Name: categorias; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+COPY public.categorias (id, nombre, activo) FROM stdin;
+1	Camisetas	t
+2	Buzos y chaquetas	t
+3	Pantalones	t
+4	Vestidos	t
+5	Accesorios	t
+\.
+
+
+--
+-- TOC entry 5076 (class 0 OID 36879)
+-- Dependencies: 224
+-- Data for Name: clientes; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+COPY public.clientes (id, nombre, email, telefono, direccion, password, rol, activo, creado_en, reset_hash, reset_expira) FROM stdin;
+1	Administrador Jeymi	admin@jeymistore.ec			$2b$10$36h5t7Sl8yFf6OACjaPJrOddzmaViJQTv9v2XFgR5lUs8d5VE1htm	admin	t	2026-12-08 22:20:13.918687	\N	\N
+5	Rene Catota	rene.catota@gmail.com	0978836698	Quito, Av. Amazonas N24-10	$2b$10$TLgA3VHxJYSmyBAn1WKIAOaLRj4CD2E/TVTI0HrSbBV1RfmY1bM5G	cliente	t	2026-12-17 22:15:36.11128	\N	\N
+4	Rene Catota	franklin.-89@hotmail.com	0978836698	Quito, Av. Amazonas N24-11	$2b$10$zloXBqKnBM1ViR1qs1KdJeq2u7EA4QqKKpHIDSSBVBbAlm50zpp4u	cliente	t	2026-12-17 14:17:51.937848	\N	\N
+2	Rene Catota	franklin.-90@hotmail.com	0978836698	Urb. san Luis, calle F y calle 5	$2b$10$oR8gkUcBDVPr9GjS7sfu8uenvHw7O5ziwK9.EFzc9rvzgymf7mvq6	cliente	t	2026-12-16 20:29:07.13807	\N	\N
+\.
+
+
+--
+-- TOC entry 5080 (class 0 OID 36926)
+-- Dependencies: 228
+-- Data for Name: detalle_pedido; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+COPY public.detalle_pedido (id, pedido_id, producto_id, talla, cantidad, precio_unitario, subtotal) FROM stdin;
+1	1	1	S	1	14.99	14.99
+2	1	8	Única	1	12.00	12.00
+3	2	5	28	1	32.00	32.00
+4	3	1	S	1	14.99	14.99
+5	4	2	S	1	18.50	18.50
+6	5	1	S	1	14.99	14.99
+7	6	7	S	1	39.90	39.90
+8	7	10	XS	1	34.90	34.90
+9	8	2	S	1	18.50	18.50
+10	10	1	S	1	14.99	14.99
+11	11	1	S	1	14.99	14.99
+\.
+
+
+--
+-- TOC entry 5078 (class 0 OID 36904)
+-- Dependencies: 226
+-- Data for Name: pedidos; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+COPY public.pedidos (id, cliente_id, fecha, direccion_envio, estado, total, codigo, entregado_en, metodo_pago) FROM stdin;
+5	4	2026-12-18 17:03:11.919001	Quito, Av. Amazonas N24-10	entregado	14.99	10ed7512-868b-44d9-bd6c-4d6724f56a14	2026-12-18 17:23:52.627464-05	efectivo
+1	2	2026-12-16 20:30:07.133603	Uncom Uno	cancelado	26.99	a8744550-1f26-42ec-b5ce-896529b053e3	\N	efectivo
+4	4	2026-12-17 14:29:24.921827	Quito, Av. Amazonas N24-10	cancelado	18.50	19b02008-2298-4786-8ae6-5aae8abd81b4	\N	efectivo
+7	4	2026-12-20 11:23:22.221914	Quito, Av. Amazonas N24-10	pendiente	34.90	b7153025-9291-4866-ac61-c123512aab23	\N	transferencia
+3	4	2026-12-17 14:24:34.789051	Quito, Av. Amazonas N24-10	cancelado	14.99	0111f841-3bcb-4e79-b3d8-df160953b26c	\N	efectivo
+8	4	2026-12-20 11:55:46.017277	Quito, Av. Amazonas N24-10	pendiente	18.50	b385b182-1e9b-4444-915e-f8e227587b1f	\N	transferencia
+2	2	2026-12-16 20:31:46.046996	Urb. san Luis, calle F y calle 5	entregado	32.00	d39651bd-e1e9-44d0-ac4f-b2cdbda101c5	2026-12-20 11:56:35.202035-05	efectivo
+6	4	2026-12-20 11:22:41.604143	Quito, Av. Amazonas N24-10	enviado	39.90	eed2bd5b-081f-434a-90c6-63a57d12192e	\N	efectivo
+10	4	2026-12-20 12:15:41.457138	Quito, Av. Amazonas N24-10	cancelado	14.99	202df648-f851-4ad9-8798-2d801e801326	\N	transferencia
+11	4	2026-12-20 12:21:21.402418	Quito, Av. Amazonas N24-10	cancelado	14.99	e5168914-8b02-44e3-9559-7e07765b877a	\N	transferencia
+\.
+
+
+--
+-- TOC entry 5074 (class 0 OID 36848)
+-- Dependencies: 222
+-- Data for Name: productos; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+COPY public.productos (id, nombre, descripcion, precio, stock, tallas, imagen_url, categoria_id, activo, creado_en) FROM stdin;
+1	Camiseta Kuyay Básica	Camiseta de algodón peinado, cuello redondo y corte regular.	14.99	39	S,M,L,XL	https://res.cloudinary.com/e50pp0ev/image/upload/v1796841540/camiseta-blanca.jpg	1	t	2026-12-08 22:20:13.918687
+3	Buzo Hoodie Cotopaxi	Buzo con capucha, interior afelpado y bolsillo canguro.	34.90	15	M,L,XL	https://res.cloudinary.com/e50pp0ev/image/upload/v1796841537/hoodie.jpg	2	t	2026-12-08 22:20:13.918687
+4	Chaqueta Jean Clásica	Chaqueta de jean con botones metálicos y dos bolsillos.	45.00	8	S,M,L	https://res.cloudinary.com/e50pp0ev/image/upload/v1796841539/chaqueta.jpg	2	t	2026-12-08 22:20:13.918687
+11	Camiseta Básica	Camiseta básica color rojo manga corta	25.00	20	M,S	https://res.cloudinary.com/e50pp0ev/image/upload/v1797789413/Camiseta_B%C3%A1sica.webp	1	t	2026-12-20 12:59:20.620538
+6	Jogger Urbano	Pantalón jogger de algodón con puños elásticos.	24.99	18	S,M,L,XL	https://res.cloudinary.com/e50pp0ev/image/upload/v1796841536/jogger.jpg	3	t	2026-12-08 22:20:13.918687
+12	Blusa	Blusa color Lila, manga corta, cómoda para el día a día	15.00	15	S,M,L	https://res.cloudinary.com/e50pp0ev/image/upload/v1797789576/Blusa.webp	1	t	2026-12-20 13:01:18.94797
+13	Mochila	Mochila de dos compartimientos.	40.00	10	Única	https://res.cloudinary.com/e50pp0ev/image/upload/v1797789706/Mochila.jpg	5	t	2026-12-20 13:03:12.58868
+9	Bolso Tejido	Bolso tejido a mano por artesanas de Otavalo.	27.50	0	Única	https://res.cloudinary.com/e50pp0ev/image/upload/v1796841542/bolso.jpg	5	t	2026-12-08 22:20:13.918687
+5	Jean Slim Azul	Pantalón jean slim fit, tela con elasticidad.	32.00	19	28,30,32,34	https://res.cloudinary.com/e50pp0ev/image/upload/v1796841543/jean.jpg	3	t	2026-12-08 22:20:13.918687
+8	Gorra Kuyay	Gorra con visera curva y logo bordado.	12.00	30	Única	https://res.cloudinary.com/e50pp0ev/image/upload/v1796841538/gorra.jpg	5	f	2026-12-08 22:20:13.918687
+7	Vestido Floral Quito	Vestido midi con estampado floral y tirantes ajustables.	39.90	9	S,M,L	https://res.cloudinary.com/e50pp0ev/image/upload/v1796841536/vestido.jpg	4	t	2026-12-08 22:20:13.918687
+10	Vestido Floral Rosa Edición Jeymi	Vestido midi floral, ahora con forro interior.	34.90	19	XS,S,M,L	https://res.cloudinary.com/e50pp0ev/image/upload/v1797472896/vestido_floral.webp	4	t	2026-12-16 21:03:11.144726
+2	Camiseta Estampado Andino	Camiseta con estampado inspirado en tejidos andinos.	18.50	24	S,M,L	https://res.cloudinary.com/e50pp0ev/image/upload/v1796841541/camiseta-estampada.jpg	1	t	2026-12-08 22:20:13.918687
+\.
+
+
+--
+-- TOC entry 5091 (class 0 OID 0)
+-- Dependencies: 219
+-- Name: categorias_id_seq; Type: SEQUENCE SET; Schema: public; Owner: postgres
+--
+
+SELECT pg_catalog.setval('public.categorias_id_seq', 5, true);
+
+
+--
+-- TOC entry 5092 (class 0 OID 0)
+-- Dependencies: 223
+-- Name: clientes_id_seq; Type: SEQUENCE SET; Schema: public; Owner: postgres
+--
+
+SELECT pg_catalog.setval('public.clientes_id_seq', 8, true);
+
+
+--
+-- TOC entry 5093 (class 0 OID 0)
+-- Dependencies: 227
+-- Name: detalle_pedido_id_seq; Type: SEQUENCE SET; Schema: public; Owner: postgres
+--
+
+SELECT pg_catalog.setval('public.detalle_pedido_id_seq', 11, true);
+
+
+--
+-- TOC entry 5094 (class 0 OID 0)
+-- Dependencies: 225
+-- Name: pedidos_id_seq; Type: SEQUENCE SET; Schema: public; Owner: postgres
+--
+
+SELECT pg_catalog.setval('public.pedidos_id_seq', 11, true);
+
+
+--
+-- TOC entry 5095 (class 0 OID 0)
+-- Dependencies: 221
+-- Name: productos_id_seq; Type: SEQUENCE SET; Schema: public; Owner: postgres
+--
+
+SELECT pg_catalog.setval('public.productos_id_seq', 13, true);
+
+
+--
+-- TOC entry 4905 (class 2606 OID 36846)
+-- Name: categorias categorias_nombre_key; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.categorias
+    ADD CONSTRAINT categorias_nombre_key UNIQUE (nombre);
+
+
+--
+-- TOC entry 4907 (class 2606 OID 36844)
+-- Name: categorias categorias_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.categorias
+    ADD CONSTRAINT categorias_pkey PRIMARY KEY (id);
+
+
+--
+-- TOC entry 4911 (class 2606 OID 36902)
+-- Name: clientes clientes_email_key; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.clientes
+    ADD CONSTRAINT clientes_email_key UNIQUE (email);
+
+
+--
+-- TOC entry 4913 (class 2606 OID 36900)
+-- Name: clientes clientes_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.clientes
+    ADD CONSTRAINT clientes_pkey PRIMARY KEY (id);
+
+
+--
+-- TOC entry 4919 (class 2606 OID 36940)
+-- Name: detalle_pedido detalle_pedido_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.detalle_pedido
+    ADD CONSTRAINT detalle_pedido_pkey PRIMARY KEY (id);
+
+
+--
+-- TOC entry 4915 (class 2606 OID 37095)
+-- Name: pedidos pedidos_codigo_key; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.pedidos
+    ADD CONSTRAINT pedidos_codigo_key UNIQUE (codigo);
+
+
+--
+-- TOC entry 4917 (class 2606 OID 36919)
+-- Name: pedidos pedidos_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.pedidos
+    ADD CONSTRAINT pedidos_pkey PRIMARY KEY (id);
+
+
+--
+-- TOC entry 4909 (class 2606 OID 36872)
+-- Name: productos productos_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.productos
+    ADD CONSTRAINT productos_pkey PRIMARY KEY (id);
+
+
+--
+-- TOC entry 4922 (class 2606 OID 36941)
+-- Name: detalle_pedido detalle_pedido_pedido_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.detalle_pedido
+    ADD CONSTRAINT detalle_pedido_pedido_id_fkey FOREIGN KEY (pedido_id) REFERENCES public.pedidos(id) ON DELETE CASCADE;
+
+
+--
+-- TOC entry 4923 (class 2606 OID 36946)
+-- Name: detalle_pedido detalle_pedido_producto_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.detalle_pedido
+    ADD CONSTRAINT detalle_pedido_producto_id_fkey FOREIGN KEY (producto_id) REFERENCES public.productos(id);
+
+
+--
+-- TOC entry 4921 (class 2606 OID 36920)
+-- Name: pedidos pedidos_cliente_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.pedidos
+    ADD CONSTRAINT pedidos_cliente_id_fkey FOREIGN KEY (cliente_id) REFERENCES public.clientes(id);
+
+
+--
+-- TOC entry 4920 (class 2606 OID 36873)
+-- Name: productos productos_categoria_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.productos
+    ADD CONSTRAINT productos_categoria_id_fkey FOREIGN KEY (categoria_id) REFERENCES public.categorias(id);
+
+
+-- Completed on 2026-12-20 20:21:44
+
+--
+-- PostgreSQL database dump complete
+--
+
+\unrestrict N9sgJRGN3dESyaY4ItNOFsOAWHJOKmdr1ZdoZgoTxQ9TGHPKriZqQWFeMFTTTSW
+
